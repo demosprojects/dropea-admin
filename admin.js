@@ -52,12 +52,13 @@ const NAV_ACTIVO = `${NAV_BASE} bg-white text-black shadow-[4px_4px_0_0_#60a5fa]
 const NAV_INACTIVO = `${NAV_BASE} text-zinc-400 hover:text-blue-400 hover:bg-white/5`;
 
 function mostrarSeccion(id) {
-    const secciones = ['emprendedores', 'postulaciones'];
+    const secciones = ['emprendedores', 'postulaciones', 'avisos'];
     secciones.forEach(s => {
         document.getElementById('section-' + s).classList.toggle('hidden', s !== id);
         document.getElementById('nav-' + s).className = s === id ? NAV_ACTIVO : NAV_INACTIVO;
     });
     if (id === 'postulaciones') cargarPostulacionesAdmin();
+    if (id === 'avisos') iniciarSeccionAvisos();
 }
 
 
@@ -401,6 +402,17 @@ function abrirModalDetalleEmprendedor(id) {
     btnInicio.className = 'mt-2 w-full inline-flex items-center justify-center gap-2 py-3 rounded-2xl font-black uppercase tracking-widest text-[11px] sm:text-xs transition-all active:scale-95 ' +
         (oculta ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-500 hover:text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-800 hover:text-white');
     btnInicio.onclick = () => toggleOcultoInicio(e.id, oculta);
+
+    // Modo pruebas: subir imágenes por URL (columna emprendedores.imagen_por_url)
+    const urlImgOn = e.imagen_por_url === true;
+    const badgeUrlImg = document.getElementById('detalle-urlimg-badge');
+    badgeUrlImg.textContent = urlImgOn ? 'Activado' : 'Desactivado';
+    badgeUrlImg.className = 'px-3 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wide ' + (urlImgOn ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600');
+    const btnUrlImg = document.getElementById('detalle-btn-urlimg');
+    btnUrlImg.textContent = urlImgOn ? 'Desactivar imágenes por URL' : 'Activar imágenes por URL';
+    btnUrlImg.className = 'mt-2 w-full inline-flex items-center justify-center gap-2 py-3 rounded-2xl font-black uppercase tracking-widest text-[11px] sm:text-xs transition-all active:scale-95 ' +
+        (urlImgOn ? 'bg-slate-100 text-slate-600 hover:bg-slate-800 hover:text-white' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-500 hover:text-white');
+    btnUrlImg.onclick = () => toggleImagenPorUrl(e.id, urlImgOn);
     document.getElementById('detalle-btn-eliminar').onclick = () => eliminarTienda(e.id);
 
     // Suscripción: vencimiento y botón para asignar un mes (pago por transferencia).
@@ -565,6 +577,18 @@ async function ajustarDiasEmprendedor(id, signo) {
 
 // Oculta / muestra la tienda en "Comercios adheridos" de la página de inicio (index.html).
 // No afecta a la tienda pública ni a su estado: solo la columna oculto_en_inicio.
+// Modo pruebas: habilita / deshabilita en el panel de esa tienda el campo para
+// pegar la URL de una foto de producto (solo columna imagen_por_url).
+async function toggleImagenPorUrl(id, actual) {
+    const { error } = await supabase.from('emprendedores')
+        .update({ imagen_por_url: !actual })
+        .eq('id', id);
+    if (error) { mostrarToast('No se pudo cambiar el modo pruebas.', 'error'); console.error(error); return; }
+    cerrarModalDetalleEmprendedor();
+    mostrarToast(actual ? 'Imágenes por URL desactivadas.' : 'Imágenes por URL activadas.', 'success');
+    await cargarEmprendedores();
+}
+
 async function toggleOcultoInicio(id, ocultaActual) {
     const { error } = await supabase.from('emprendedores')
         .update({ oculto_en_inicio: !ocultaActual })
@@ -1039,4 +1063,176 @@ async function eliminarTienda(id) {
         console.error('Error eliminando tienda:', err);
         mostrarToast('No se pudo conectar con el servidor. Revisá la consola.', 'error', 6000);
     }
+}
+
+// ============================================================
+// AVISOS: popup que ve el emprendedor en su panel (tabla avisos_admin).
+// Un envío = una fila por tienda destinataria, todas con el mismo lote_id.
+// ============================================================
+let avisosAdminCache = [];
+let avisosListenerListo = false;
+
+function iniciarSeccionAvisos() {
+    if (!avisosListenerListo) {
+        avisosListenerListo = true;
+        const ta = document.getElementById('av-mensaje');
+        ta.addEventListener('input', () => {
+            document.getElementById('av-mensaje-contador').textContent = `${ta.value.length} / ${ta.maxLength}`;
+        });
+    }
+    llenarSelectTiendasAviso();
+    actualizarDestinoAviso();
+    cargarAvisosAdmin();
+}
+
+function llenarSelectTiendasAviso() {
+    const sel = document.getElementById('av-tienda');
+    const actual = sel.value;
+    const lista = [...emprendedoresCache].sort((a, b) => String(a.nombre_tienda || '').localeCompare(String(b.nombre_tienda || ''), 'es'));
+    sel.innerHTML = lista.map(e => {
+        const usuario = e.usuarios && e.usuarios.usuario ? ` (@${e.usuarios.usuario})` : '';
+        return `<option value="${escapeHtml(e.id)}">${escapeHtml((e.nombre_tienda || 'Sin nombre') + usuario)}</option>`;
+    }).join('');
+    if (actual) sel.value = actual;
+}
+
+function actualizarDestinoBoton() {
+    const externo = document.getElementById('av-boton-destino').value === 'externo';
+    document.getElementById('av-boton-url').classList.toggle('hidden', !externo);
+}
+
+function destinatariosAviso() {
+    const destino = document.getElementById('av-destino').value;
+    if (destino === 'una') {
+        const id = document.getElementById('av-tienda').value;
+        return emprendedoresCache.filter(e => e.id === id);
+    }
+    if (destino === 'activas') return emprendedoresCache.filter(e => e.activo === true);
+    return emprendedoresCache;
+}
+
+function actualizarDestinoAviso() {
+    const destino = document.getElementById('av-destino').value;
+    document.getElementById('av-tienda').classList.toggle('hidden', destino !== 'una');
+    const n = destinatariosAviso().length;
+    document.getElementById('av-destino-info').textContent =
+        destino === 'una' ? '' : `Le va a llegar a ${n} tienda${n === 1 ? '' : 's'}.`;
+}
+
+async function enviarAviso(ev) {
+    ev.preventDefault();
+    const titulo = document.getElementById('av-titulo').value.trim();
+    const mensaje = document.getElementById('av-mensaje').value.trim();
+    const botonTexto = document.getElementById('av-boton-texto').value.trim();
+    const destinoBoton = document.getElementById('av-boton-destino').value;
+    const botonUrl = destinoBoton === 'externo' ? document.getElementById('av-boton-url').value.trim() : destinoBoton;
+
+    if (!titulo || !mensaje) { mostrarToast('Completá el título y el mensaje.', 'error'); return; }
+    if ((botonTexto && !botonUrl) || (!botonTexto && botonUrl)) {
+        mostrarToast('Para el botón hace falta el texto y el link (o dejá los dos vacíos).', 'error');
+        return;
+    }
+    if (botonUrl && !botonUrl.startsWith('panel:') && !/^https?:\/\//i.test(botonUrl)) { mostrarToast('El link del botón tiene que empezar con https://', 'error'); return; }
+
+    const destinatarios = destinatariosAviso();
+    if (destinatarios.length === 0) { mostrarToast('No hay tiendas a las que enviar.', 'error'); return; }
+
+    const ok = await confirmarAccion(
+        `Se va a mostrar como popup a ${destinatarios.length} tienda${destinatarios.length === 1 ? '' : 's'}. No se puede editar después (sí borrar).`,
+        { titulo: '¿Enviar aviso?', textoConfirmar: 'Enviar', peligro: false }
+    );
+    if (!ok) return;
+
+    const btn = document.getElementById('btn-enviar-aviso');
+    btn.disabled = true;
+    const lote = crypto.randomUUID ? crypto.randomUUID() : null;
+    const filas = destinatarios.map(e => ({
+        ...(lote ? { lote_id: lote } : {}),
+        emprendedor_id: e.id,
+        titulo,
+        mensaje,
+        boton_texto: botonTexto || null,
+        boton_url: botonUrl || null,
+    }));
+
+    for (let i = 0; i < filas.length; i += 500) {
+        const { error } = await supabase.from('avisos_admin').insert(filas.slice(i, i + 500));
+        if (error) {
+            btn.disabled = false;
+            console.error(error);
+            mostrarToast('No se pudo enviar el aviso: ' + (error.message || 'error'), 'error', 7000);
+            return;
+        }
+    }
+
+    btn.disabled = false;
+    document.getElementById('form-aviso').reset();
+    document.getElementById('av-mensaje-contador').textContent = '0 / 600';
+    actualizarDestinoAviso();
+    actualizarDestinoBoton();
+    mostrarToast(`Aviso enviado a ${filas.length} tienda${filas.length === 1 ? '' : 's'}.`, 'success');
+    cargarAvisosAdmin();
+}
+
+async function cargarAvisosAdmin() {
+    const cont = document.getElementById('lista-avisos');
+    const { data, error } = await supabase.from('avisos_admin')
+        .select('id, lote_id, emprendedor_id, titulo, mensaje, leido, created_at')
+        .order('created_at', { ascending: false })
+        .limit(1000);
+    if (error) {
+        cont.innerHTML = `<div class="p-8 text-center text-red-400 font-semibold">Error cargando avisos.<br><span class="text-xs text-slate-400">${escapeHtml(error.message || '')}</span></div>`;
+        console.error(error);
+        return;
+    }
+    avisosAdminCache = data || [];
+    renderAvisosAdmin();
+}
+
+function renderAvisosAdmin() {
+    const cont = document.getElementById('lista-avisos');
+    const lotes = new Map();
+    avisosAdminCache.forEach(a => {
+        const k = a.lote_id || a.id;
+        if (!lotes.has(k)) lotes.set(k, { k, titulo: a.titulo, mensaje: a.mensaje, fecha: a.created_at, total: 0, leidos: 0 });
+        const l = lotes.get(k);
+        l.total++;
+        if (a.leido) l.leidos++;
+    });
+
+    if (lotes.size === 0) {
+        cont.innerHTML = '<div class="bg-white rounded-2xl border border-slate-200/80 p-8 text-center text-slate-400 font-semibold text-sm">Todavía no enviaste ningún aviso.</div>';
+        return;
+    }
+
+    cont.innerHTML = [...lotes.values()].map(l => {
+        const fecha = new Date(l.fecha).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        const pct = l.total ? Math.round(l.leidos * 100 / l.total) : 0;
+        return `
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-sm">
+            <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                    <p class="font-extrabold text-slate-900 break-words">${escapeHtml(l.titulo)}</p>
+                    <p class="text-[11px] text-slate-400 font-semibold uppercase tracking-wider mt-0.5">${escapeHtml(fecha)}</p>
+                </div>
+                <button type="button" onclick="eliminarAviso('${escapeHtml(String(l.k))}')" class="shrink-0 text-[11px] font-black uppercase tracking-wide text-slate-400 hover:text-red-600 hover:bg-red-50 px-3 py-2 rounded-xl transition-colors">Borrar</button>
+            </div>
+            <p class="text-sm text-slate-600 mt-2 whitespace-pre-line break-words">${escapeHtml(l.mensaje)}</p>
+            <div class="mt-3 flex items-center gap-3">
+                <div class="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full bg-blue-700" style="width:${pct}%"></div></div>
+                <span class="text-[11px] font-bold text-slate-500 whitespace-nowrap">${l.leidos} de ${l.total} lo vieron</span>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+async function eliminarAviso(clave) {
+    const ok = await confirmarAccion('Se borra para todas las tiendas. Si alguna todavía no lo vio, ya no le va a aparecer.', { titulo: '¿Borrar aviso?', textoConfirmar: 'Borrar' });
+    if (!ok) return;
+    // Los avisos viejos sin lote_id se borran por id; los nuevos, por lote.
+    const porLote = avisosAdminCache.some(a => a.lote_id === clave);
+    const { error } = await supabase.from('avisos_admin').delete().eq(porLote ? 'lote_id' : 'id', clave);
+    if (error) { console.error(error); mostrarToast('No se pudo borrar el aviso.', 'error'); return; }
+    mostrarToast('Aviso borrado.', 'success');
+    cargarAvisosAdmin();
 }
