@@ -960,9 +960,13 @@
         /* ============================================================
            BARRA DE NAVEGACIÓN INFERIOR (solo mobile, < 768px)
            ------------------------------------------------------------
-           Barra flotante, despegada de los bordes. Cada botón muestra
-           siempre su ícono y su nombre; el activo se resalta con una
-           pastilla blanca detrás del ícono y el texto en blanco.
+           Barra flotante clara tipo "vidrio esmerilado": fondo blanco
+           translúcido con blur, borde luminoso y sombra suave. Los
+           botones inactivos van en gris; el activo se oscurece, pasa a
+           trazo más grueso, se apoya en una pastilla suave y su texto
+           queda en negrita. El botón central "+" es una esfera negra que
+           sobresale apenas de la barra y no muestra texto (el nombre
+           queda para lectores de pantalla).
            "Menú" abre el sidebar de siempre. El estado activo lo marca
            actualizarBottomNav() (dashboard.js) con aria-current="page".
            z-index 25: debajo del overlay del sidebar (30) para que el
@@ -973,53 +977,73 @@
             width: calc(100% - 1.5rem); max-width: 26rem;
             bottom: calc(.75rem + env(safe-area-inset-bottom, 0px));
             display: flex; align-items: stretch;
-            padding: .45rem .35rem .4rem;
-            background: rgba(9, 9, 11, .94);
-            -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
-            border: 1px solid rgba(255, 255, 255, .1);
-            border-radius: 1.75rem;
-            box-shadow: 0 14px 34px -8px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .06);
+            padding: .5rem .4rem .45rem;
+            background: linear-gradient(180deg, rgba(255, 255, 255, .86), rgba(255, 255, 255, .72));
+            -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+            border: 1px solid rgba(255, 255, 255, .95);
+            border-radius: 2rem;
+            box-shadow:
+                0 22px 44px -14px rgba(15, 23, 42, .28),
+                0 4px 10px -2px rgba(15, 23, 42, .06),
+                inset 0 1px 0 #fff,
+                inset 0 -1px 0 rgba(148, 163, 184, .12);
         }
         .bnav-btn {
+            position: relative;
             flex: 1 1 0; min-width: 0;
-            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .22rem;
+            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .24rem;
             padding: 0; border: 0; background: transparent;
-            color: #a1a1aa; /* zinc-400 */
+            color: #94a3b8; /* slate-400 */
             cursor: pointer;
             -webkit-tap-highlight-color: transparent;
             transition: color .2s, transform .12s cubic-bezier(0.34, 1.56, 0.64, 1);
         }
         .bnav-ico {
-            width: 3.4rem; height: 1.85rem; border-radius: 9999px;
+            width: 3.3rem; height: 1.9rem; border-radius: 9999px;
             display: flex; align-items: center; justify-content: center;
-            transition: background-color .2s, box-shadow .25s;
+            transition: background-color .25s, transform .25s cubic-bezier(0.34, 1.56, 0.64, 1);
         }
-        .bnav-ico svg { width: 1.3rem; height: 1.3rem; transition: color .2s; }
+        .bnav-ico svg { width: 1.35rem; height: 1.35rem; transition: color .2s; }
+        /* Trazo más fino que el de los íconos originales (2.1) para un look más liviano */
+        .bnav-ico svg path { stroke-width: 1.75; transition: stroke-width .2s; }
         .bnav-label {
             max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-            font-size: .69rem; font-weight: 700; letter-spacing: .005em; line-height: 1.1;
+            font-size: .68rem; font-weight: 600; letter-spacing: .005em; line-height: 1.1;
+            transition: color .2s;
         }
         .bnav-btn:active { transform: scale(.93); }
         .bnav-btn:focus-visible { outline: 2px solid #60a5fa; outline-offset: -2px; border-radius: 1rem; }
-        .bnav-btn[aria-current="page"] { color: #fff; }
+        .bnav-btn[aria-current="page"] { color: #0f172a; }
         .bnav-btn[aria-current="page"] .bnav-label { font-weight: 800; }
-        .bnav-btn[aria-current="page"] .bnav-ico {
-            background: #fff; box-shadow: 0 8px 20px -6px rgba(96, 165, 250, .65);
-        }
-        .bnav-btn[aria-current="page"] .bnav-ico svg { color: #1e40af; }
-        /* Botón central "+ Nuevo": acción principal. Sobresale de la barra y no
-           es una sección (nunca queda "activo"): abre el modal de producto. */
-        .bnav-fab-btn { color: #fff; }
+        .bnav-btn[aria-current="page"] .bnav-ico { background: rgba(15, 23, 42, .07); }
+        .bnav-btn[aria-current="page"] .bnav-ico svg path { stroke-width: 2.2; }
+        /* Botón central "+": acción principal. Sobresale de la barra y no es una
+           sección (nunca queda "activo"): abre el modal de producto. */
+        .bnav-fab-btn { flex: 0 0 4.6rem; justify-content: flex-start; color: #fff; }
         .bnav-fab {
-            width: 3.1rem; height: 3.1rem; margin-top: -1.25rem; border-radius: 9999px;
+            width: 3.7rem; height: 3.7rem; margin-top: -.95rem; border-radius: 9999px;
             display: flex; align-items: center; justify-content: center;
-            background: linear-gradient(135deg, #93c5fd, #60a5fa); color: #09090b;
-            box-shadow: 0 0 0 4px #09090b, 0 10px 22px -4px rgba(96, 165, 250, .7);
-            transition: box-shadow .2s;
+            background: linear-gradient(160deg, #3f3f46 0%, #18181b 45%, #09090b 100%);
+            color: #fff;
+            box-shadow:
+                0 0 0 5px rgba(255, 255, 255, .92),
+                0 14px 26px -6px rgba(9, 9, 11, .6),
+                inset 0 1px 0 rgba(255, 255, 255, .22);
+            transition: box-shadow .2s, transform .12s cubic-bezier(0.34, 1.56, 0.64, 1);
         }
-        .bnav-fab svg { width: 1.5rem; height: 1.5rem; }
-        .bnav-fab-btn .bnav-label { font-weight: 800; }
-        @media (max-width: 359px) { .bnav-label { font-size: .62rem; } .bnav-ico { width: 3rem; } }
+        .bnav-fab svg { width: 1.6rem; height: 1.6rem; }
+        .bnav-fab svg path { stroke-width: 2.4; }
+        /* Sin texto visible (como en el diseño de referencia), pero accesible */
+        .bnav-fab-btn .bnav-label {
+            position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+            overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+        }
+        @media (max-width: 359px) {
+            .bnav-label { font-size: .62rem; }
+            .bnav-ico { width: 2.9rem; }
+            .bnav-fab-btn { flex-basis: 4.1rem; }
+            .bnav-fab { width: 3.3rem; height: 3.3rem; }
+        }
         /* Con el teclado abierto (un campo enfocado) la barra se esconde:
            en varios navegadores Android quedaría flotando encima del teclado
            y tapando el campo. */
@@ -1663,10 +1687,12 @@
                             </div>
                             <div>
                                 <h2 class="font-extrabold text-slate-900 text-sm sm:text-base">Medios de pago</h2>
-                                <p class="text-xs text-slate-400">Elegí los que aceptás; después los asignás por producto</p>
+                                <p class="text-xs text-slate-400">Elegí los que aceptás, sumá los tuyos y, si corresponde, un recargo por medio</p>
                             </div>
                         </div>
                         <div id="medios-pago-perfil" class="flex flex-wrap gap-2"></div>
+                        <div id="medios-pago-editor"></div>
+                        <p class="text-xs text-slate-400 mt-3">El recargo es un porcentaje que se suma al precio de los productos cuando el cliente elige ese medio de pago (no se aplica al envío). Dejalo vacío si no corresponde. Los cambios se guardan con el botón de guardar del perfil.</p>
 
                         <div class="mt-5 sm:mt-6 pt-5 sm:pt-6 border-t border-slate-100">
                             <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
@@ -2712,6 +2738,7 @@
     <script src="supabase-client.js"></script>
     <script src="image-upload.js"></script>
     <script src="historias.js"></script>
+    <script src="avisos.js"></script>
     <script src="dashboard.js"></script>
     <script src="qr-cards.js"></script>
     <script>
