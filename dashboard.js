@@ -20,6 +20,10 @@ const imagenesVarianteNuevas = new Map();
 let imagenesVarianteParaBorrar = [];  // [{ url, thumb }]
 let mediosPagoPerfilSeleccion = [];   // ids seleccionados en "Mi Perfil"
 let mediosPagoProductoSeleccion = []; // ids seleccionados en el modal de producto
+let mediosPagoConfigPerfil = { recargos: {}, propios: [] }; // recargos (%) y medios propios en edición en "Mi Perfil"
+let medioPagoEditando = null;        // null | { id: string|null }  (id null = medio propio nuevo)
+const MAX_MEDIOS_PAGO_PROPIOS = 8;
+const MAX_LARGO_MEDIO_PAGO = 30;
 let bannersPerfil = [];               // urls de la portada (hasta 3); la primera es la principal
 let subiendoBanner = false;
 let badgesProductoEnEdicion = [];     // [{ texto, color }] carteles del producto que se está editando
@@ -120,6 +124,7 @@ function iniciarRealtimeDashboard() {
             fila = data;
         }
         emprendedorActual = fila;
+        aplicarModoPruebasImg();
         renderInicio();
         actualizarBannerBloqueo(emprendedorActual);
         renderEstadoSuscripcion(emprendedorActual);
@@ -1504,14 +1509,39 @@ function renderInicio() {
 // ============================================================
 // MEDIOS DE PAGO
 // ============================================================
+const ICONO_LAPIZ = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>';
+
+function listaMediosPagoPerfil() {
+    return [
+        ...MEDIOS_PAGO,
+        ...mediosPagoConfigPerfil.propios.map(p => ({ id: p.id, label: p.nombre, icon: ICONO_SVG_OTRO, propio: true })),
+    ];
+}
+
 function renderMediosPagoPerfil() {
     const cont = document.getElementById('medios-pago-perfil');
-    cont.innerHTML = MEDIOS_PAGO.map(m => `
-        <button type="button" onclick="toggleMedioPagoPerfil('${m.id}')"
-            class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border-2 text-xs font-bold transition-all ${mediosPagoPerfilSeleccion.includes(m.id) ? 'bg-obsidian text-white border-obsidian' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'}">
-            <span>${m.icon}</span><span>${m.label}</span>
-        </button>
-    `).join('');
+    const chips = listaMediosPagoPerfil().map(m => {
+        const sel = mediosPagoPerfilSeleccion.includes(m.id);
+        const pct = Number(mediosPagoConfigPerfil.recargos[m.id]) || 0;
+        const editando = medioPagoEditando && medioPagoEditando.id === m.id;
+        return `
+        <div class="inline-flex items-stretch rounded-xl border-2 overflow-hidden transition-all ${sel ? 'border-obsidian' : 'border-slate-200'} ${editando ? 'ring-4 ring-blue-500/20' : ''}">
+            <button type="button" onclick="toggleMedioPagoPerfil('${m.id}')" aria-pressed="${sel}"
+                class="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-bold transition-colors ${sel ? 'bg-obsidian text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}">
+                <span>${m.icon}</span><span>${escapeHtml(m.label)}</span>
+                ${pct > 0 ? `<span class="font-semibold ${sel ? 'text-white/70' : 'text-slate-400'}">+${formatoPorcentaje(pct)}%</span>` : ''}
+            </button>
+            <button type="button" onclick="abrirEditorMedioPago('${m.id}')" aria-label="Editar ${escapeHtml(m.label)}" title="Editar"
+                class="px-2.5 border-l transition-colors ${sel ? 'bg-obsidian text-white/70 hover:text-white border-white/20' : 'bg-white text-slate-400 hover:text-slate-700 border-slate-200'}">${ICONO_LAPIZ}</button>
+        </div>`;
+    }).join('');
+    const puedeAgregar = mediosPagoConfigPerfil.propios.length < MAX_MEDIOS_PAGO_PROPIOS;
+    const agregar = puedeAgregar ? `
+        <button type="button" onclick="abrirEditorMedioPago(null)"
+            class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border-2 border-dashed border-slate-300 text-xs font-bold text-slate-500 hover:border-slate-400 hover:text-slate-700 transition-colors">
+            <span aria-hidden="true">+</span><span>Agregar otro medio de pago</span>
+        </button>` : '';
+    cont.innerHTML = chips + agregar;
 }
 
 function toggleMedioPagoPerfil(id) {
@@ -1521,9 +1551,138 @@ function toggleMedioPagoPerfil(id) {
     renderMediosPagoPerfil();
 }
 
+// ---- Editor: recargo de un medio fijo, o nombre + recargo de un medio propio ----
+function abrirEditorMedioPago(id) {
+    medioPagoEditando = { id };
+    renderMediosPagoPerfil();
+    renderEditorMedioPago();
+    const campo = document.getElementById(id && !esMedioPagoPropio(id) ? 'mp-edit-recargo' : 'mp-edit-nombre');
+    if (campo) campo.focus();
+}
+
+function cerrarEditorMedioPago() {
+    medioPagoEditando = null;
+    renderMediosPagoPerfil();
+    renderEditorMedioPago();
+}
+
+function esMedioPagoPropio(id) {
+    return mediosPagoConfigPerfil.propios.some(p => p.id === id);
+}
+
+function renderEditorMedioPago() {
+    const cont = document.getElementById('medios-pago-editor');
+    if (!medioPagoEditando) { cont.innerHTML = ''; return; }
+
+    const id = medioPagoEditando.id;
+    const nuevo = id === null;
+    const propio = nuevo || esMedioPagoPropio(id);
+    const actual = nuevo ? null : listaMediosPagoPerfil().find(m => m.id === id);
+    const pct = nuevo ? 0 : (Number(mediosPagoConfigPerfil.recargos[id]) || 0);
+    const titulo = nuevo ? 'Nuevo medio de pago' : `Editar ${actual ? actual.label : 'medio de pago'}`;
+    const inputCls = 'w-full bg-white border border-slate-200 rounded-xl p-3 text-slate-900 font-semibold text-sm focus:border-obsidian focus:ring-4 focus:ring-blue-500/20 outline-none transition-all';
+
+    cont.innerHTML = `
+        <div class="mt-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5">
+            <p class="text-sm font-extrabold text-slate-900 mb-3">${escapeHtml(titulo)}</p>
+            <div class="grid gap-3 sm:grid-cols-[1fr_9rem] items-end">
+                ${propio ? `
+                <div>
+                    <label for="mp-edit-nombre" class="block text-xs font-bold text-slate-500 mb-1.5">Nombre</label>
+                    <input type="text" id="mp-edit-nombre" maxlength="${MAX_LARGO_MEDIO_PAGO}" placeholder="Ej: Crédito de la casa"
+                        value="${escapeHtml(actual ? actual.label : '')}" class="${inputCls}">
+                </div>` : '<div></div>'}
+                <div>
+                    <label for="mp-edit-recargo" class="block text-xs font-bold text-slate-500 mb-1.5">Recargo (%)</label>
+                    <div class="relative">
+                        <input type="text" inputmode="decimal" id="mp-edit-recargo" maxlength="6" placeholder="Sin recargo"
+                            value="${pct > 0 ? formatoPorcentaje(pct) : ''}" class="${inputCls} pr-8">
+                        <span class="absolute right-3 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400 pointer-events-none">%</span>
+                    </div>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 mt-4">
+                <button type="button" onclick="guardarEditorMedioPago()" class="px-4 py-2.5 rounded-xl bg-obsidian text-white text-xs font-black uppercase tracking-wider hover:opacity-90 transition-opacity">Aceptar</button>
+                <button type="button" onclick="cerrarEditorMedioPago()" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-xs font-black uppercase tracking-wider hover:bg-slate-200 transition-colors">Cancelar</button>
+                ${propio && !nuevo ? `<button type="button" onclick="eliminarMedioPagoPropio('${id}')" class="ml-auto px-3 py-2.5 rounded-xl text-red-600 text-xs font-bold hover:bg-red-50 transition-colors">Eliminar medio</button>` : ''}
+            </div>
+        </div>`;
+}
+
+// "10", "7,5" o "12.25" → número (0 si está vacío). NaN si no es válido (0 a 100, hasta 2 decimales).
+function parsearPorcentaje(texto) {
+    const t = String(texto || '').trim().replace('%', '').replace(',', '.');
+    if (!t) return 0;
+    if (!/^\d{1,3}(\.\d{1,2})?$/.test(t)) return NaN;
+    const n = parseFloat(t);
+    return n > 100 ? NaN : n;
+}
+
+function guardarEditorMedioPago() {
+    if (!medioPagoEditando) return;
+    const id = medioPagoEditando.id;
+    const nuevo = id === null;
+    const propio = nuevo || esMedioPagoPropio(id);
+
+    const pct = parsearPorcentaje(document.getElementById('mp-edit-recargo').value);
+    if (Number.isNaN(pct)) {
+        mostrarToast('El recargo tiene que ser un porcentaje entre 0 y 100 (por ejemplo 10 o 7,5).', 'error');
+        return;
+    }
+
+    let idFinal = id;
+    if (propio) {
+        const nombre = document.getElementById('mp-edit-nombre').value.replace(/\s+/g, ' ').trim().slice(0, MAX_LARGO_MEDIO_PAGO);
+        if (nombre.length < 2) {
+            mostrarToast('Escribí el nombre del medio de pago.', 'error');
+            return;
+        }
+        const repetido = listaMediosPagoPerfil().some(m => m.id !== id && m.label.trim().toLowerCase() === nombre.toLowerCase());
+        if (repetido) {
+            mostrarToast('Ya tenés un medio de pago con ese nombre.', 'error');
+            return;
+        }
+        if (nuevo) {
+            idFinal = 'c_' + Math.random().toString(36).slice(2, 8);
+            mediosPagoConfigPerfil.propios.push({ id: idFinal, nombre });
+            mediosPagoPerfilSeleccion = [...mediosPagoPerfilSeleccion, idFinal];   // el medio nuevo queda activo
+        } else {
+            mediosPagoConfigPerfil.propios = mediosPagoConfigPerfil.propios.map(p => p.id === id ? { ...p, nombre } : p);
+        }
+    }
+
+    if (pct > 0) mediosPagoConfigPerfil.recargos[idFinal] = pct;
+    else delete mediosPagoConfigPerfil.recargos[idFinal];
+
+    cerrarEditorMedioPago();
+}
+
+function eliminarMedioPagoPropio(id) {
+    const m = mediosPagoConfigPerfil.propios.find(p => p.id === id);
+    if (!m) return;
+    if (!confirm(`¿Eliminar "${m.nombre}"? Los pedidos que ya recibiste no cambian.`)) return;
+    mediosPagoConfigPerfil.propios = mediosPagoConfigPerfil.propios.filter(p => p.id !== id);
+    delete mediosPagoConfigPerfil.recargos[id];
+    mediosPagoPerfilSeleccion = mediosPagoPerfilSeleccion.filter(x => x !== id);
+    cerrarEditorMedioPago();
+}
+
+// Lo que se guarda en emprendedores.medios_pago_config: solo recargos de medios que acepta
+function configMediosPagoParaGuardar() {
+    const aceptados = new Set(mediosPagoPerfilSeleccion);
+    const recargos = {};
+    Object.entries(mediosPagoConfigPerfil.recargos).forEach(([id, pct]) => {
+        const n = Number(pct);
+        if (aceptados.has(id) && Number.isFinite(n) && n > 0 && n <= 100) recargos[id] = n;
+    });
+    const propios = mediosPagoConfigPerfil.propios.map(p => ({ id: p.id, nombre: p.nombre }));
+    return { recargos, propios };
+}
+
 function renderMediosPagoProducto() {
     const cont = document.getElementById('medios-pago-producto');
-    const disponibles = MEDIOS_PAGO.filter(m => (emprendedorActual?.medios_pago || []).includes(m.id));
+    const aceptados = emprendedorActual?.medios_pago || [];
+    const disponibles = listaMediosPago(emprendedorActual).filter(m => aceptados.includes(m.id));
 
     if (disponibles.length === 0) {
         cont.innerHTML = `<p class="field-hint" style="margin:0;">Todavía no configuraste medios de pago en <button type="button" onclick="cerrarFormulario('perfil')" style="text-decoration:underline; font-weight:700; color:inherit; background:none; border:none; cursor:pointer; padding:0;">Mi Perfil</button>.</p>`;
@@ -1533,7 +1692,7 @@ function renderMediosPagoProducto() {
     cont.innerHTML = disponibles.map(m => `
         <button type="button" onclick="toggleMedioPagoProducto('${m.id}')"
             class="tag-chip ${mediosPagoProductoSeleccion.includes(m.id) ? 'selected' : ''}">
-            <span>${m.icon}</span><span>${m.label}</span>
+            <span>${m.icon}</span><span>${escapeHtml(textoMedioPago(m.id, emprendedorActual))}</span>
         </button>
     `).join('');
 }
@@ -1814,6 +1973,51 @@ document.getElementById('btn-guardar-producto').addEventListener('click', (e) =>
 });
 
 // ============================================================
+// MODO PRUEBAS: imagen de producto por URL (lo habilita el admin por cuenta,
+// columna emprendedores.imagen_por_url). Si está apagado no se muestra nada.
+// ============================================================
+function modoPruebasActivo() {
+    return emprendedorActual?.imagen_por_url === true;
+}
+
+function aplicarModoPruebasImg() {
+    let box = document.getElementById('imagen-url-pruebas');
+    if (!modoPruebasActivo()) { if (box) box.remove(); return; }
+    if (box) return;
+
+    const ref = document.getElementById('imagen-producto-actions');
+    if (!ref) return;
+    box = document.createElement('div');
+    box.id = 'imagen-url-pruebas';
+    box.style.cssText = 'margin-top:.6rem; display:flex; gap:.4rem;';
+    box.innerHTML = `
+        <input type="url" id="imagen-url-pruebas-input" placeholder="🧪 URL de imagen (pruebas)" style="flex:1; min-width:0;">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="usarImagenPorUrl()">Usar</button>`;
+    ref.insertAdjacentElement('afterend', box);
+}
+
+function usarImagenPorUrl() {
+    if (!modoPruebasActivo()) return;
+    const input = document.getElementById('imagen-url-pruebas-input');
+    const url = input.value.trim();
+    if (!/^https?:\/\/.+/i.test(url)) {
+        mostrarToast('Pegá una URL que empiece con http:// o https://', 'error');
+        return;
+    }
+    const urlAnterior = document.getElementById('imagen').value;
+    const thumbAnterior = imagenThumbUrlActual;
+
+    document.getElementById('imagen').value = url;
+    imagenThumbUrlActual = '';   // sin miniatura: la grilla usa la imagen completa
+    actualizarPreviewImagenProducto(url);
+    renderVariantes();
+    input.value = '';
+
+    // Si la anterior era una subida real se limpia del bucket (las URLs externas se ignoran solas)
+    if (urlAnterior && urlAnterior !== IMAGEN_PRODUCTO_DEFAULT) borrarImagenProductoSupabase(urlAnterior, thumbAnterior);
+}
+
+// ============================================================
 // SUBIDA DE IMAGEN — PRODUCTO (Supabase Storage)
 // ============================================================
 async function manejarSeleccionImagenProducto(event) {
@@ -1864,7 +2068,7 @@ async function editarProducto(id) {
     variantesEliminadas = [];
     imagenesVarianteNuevas.clear();
     imagenesVarianteParaBorrar = [];
-    mediosPagoProductoSeleccion = p.medios_pago || [];
+    mediosPagoProductoSeleccion = (p.medios_pago || []).filter(id => (emprendedorActual?.medios_pago || []).includes(id));
 
     document.getElementById('titulo-form-producto').textContent = 'Editar producto';
     document.getElementById('nombre').value = p.nombre;
@@ -2509,6 +2713,7 @@ async function cargarPerfilEmprendedor() {
     }
 
     emprendedorActual = data;
+    aplicarModoPruebasImg();
     actualizarBannerBloqueo(emprendedorActual);
     renderEstadoSuscripcion(emprendedorActual);
     evaluarAccesoYAvisar(emprendedorActual);
@@ -2528,7 +2733,11 @@ async function cargarPerfilEmprendedor() {
     marcarModoPedidos(data.recibe_pedidos === true ? 'whatsapp' : 'catalogo');
 
     mediosPagoPerfilSeleccion = data.medios_pago || [];
+    const cfgMedios = configMediosPago(data);
+    mediosPagoConfigPerfil = { recargos: { ...cfgMedios.recargos }, propios: cfgMedios.propios.map(p => ({ ...p })) };
+    medioPagoEditando = null;
     renderMediosPagoPerfil();
+    renderEditorMedioPago();
     actualizarTarjetaCuentaSidebar(data.nombre_tienda, data.logo_url);
     actualizarPreviewLogo(data.logo_url);
     bannersPerfil = bannersDeEmprendedor(data);
@@ -2783,6 +2992,7 @@ async function guardarPerfil() {
             return usuario ? `https://tiktok.com/@${usuario}` : '';
         })(),
         medios_pago: mediosPagoPerfilSeleccion,
+        medios_pago_config: configMediosPagoParaGuardar(),
         costo_envio: parsearPrecio(document.getElementById('p-costo-envio').value),
         recibe_pedidos: modoPedidosElegido() === 'whatsapp'
     };
